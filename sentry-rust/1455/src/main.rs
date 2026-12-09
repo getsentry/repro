@@ -1,61 +1,60 @@
-//! On Windows, `sentry-debug-images` reports `image_addr` as the module base, but
-//! `image_size` as the length of the code sections measured from the first one.
-//! The reported image therefore ends before the module's code does, and frames
-//! near the end of the code are outside every image.
+//! On Windows, `sentry-debug-images` reports each module's image as ending before
+//! the module's code does. Frames in the last part of the code are therefore
+//! outside every image, and Sentry cannot symbolicate them.
+//!
+//! This program panics from a function at the very end of the executable's code
+//! and sends the panic to Sentry.
 
 use std::process::ExitCode;
 
-use findshlibs::{Avma, Segment, SharedLibrary, TargetSharedLibrary};
-use sentry_core::protocol::DebugImage;
+use sentry::protocol::DebugImage;
+
+const DSN: &str =
+    "https://02d146c6dd150714d1f7ec254c2f0016@o447951.ingest.us.sentry.io/4506139505131520";
+
+// The MSVC linker sorts `.text$<suffix>` sections by suffix and appends them to
+// `.text`, so this function ends up at the end of the executable's code.
+#[inline(never)]
+#[link_section = ".text$zzz"]
+fn function_at_end_of_code() {
+    panic!("sentry-rust#1455: panic from the end of the executable's code");
+}
 
 fn main() -> ExitCode {
-    let main_addr = main as *const () as usize;
+    let _guard = sentry::init(DSN);
+    if let Ok(variant) = std::env::var("REPRO_VARIANT") {
+        sentry::configure_scope(|scope| scope.set_tag("repro_variant", variant));
+    }
 
-    // Find this executable with findshlibs, which sentry-debug-images uses, and
-    // compute where its code ends.
-    let mut exe = None;
-    TargetSharedLibrary::each(|shlib| {
-        if shlib
-            .segments()
-            .any(|segment| segment.contains_avma(shlib, Avma(main_addr)))
-        {
-            let code_end = shlib
-                .segments()
-                .filter(|segment| segment.is_code())
-                .map(|segment| segment.actual_virtual_memory_address(shlib).0 + segment.len())
-                .max()
-                .expect("executable has no code segments");
-            let code_id = shlib.id().expect("executable has no code ID").to_string();
-            exe = Some((code_id.to_lowercase(), code_end as u64));
-        }
-    });
-    let (code_id, code_end) = exe.expect("no loaded module contains main");
+    let function_addr = function_at_end_of_code as *const () as u64;
+    let main_addr = main as *const () as u64;
+    let image = debug_image_containing(main_addr);
+    let image_end = image.0 + image.1;
+    println!("image:    {:#x}..{image_end:#x}", image.0);
+    println!("function: {function_addr:#x}");
 
-    let image = sentry_debug_images::debug_images()
+    let _ = std::panic::catch_unwind(function_at_end_of_code);
+    println!("event ID: {}", sentry::last_event_id().unwrap_or_default());
+
+    if function_addr >= image_end {
+        println!("BUG: the panicking function is outside the image reported for the executable");
+        return ExitCode::FAILURE;
+    }
+    println!("OK: the panicking function is inside the image reported for the executable");
+    ExitCode::SUCCESS
+}
+
+/// Returns the address and size of the debug image that contains `addr`.
+fn debug_image_containing(addr: u64) -> (u64, u64) {
+    sentry::integrations::debug_images::debug_images()
         .into_iter()
         .find_map(|image| match image {
             DebugImage::Symbolic(image)
-                if image.code_id.as_ref().map(|id| id.as_str()) == Some(code_id.as_str()) =>
+                if (image.image_addr.0..image.image_addr.0 + image.image_size).contains(&addr) =>
             {
-                Some(image)
+                Some((image.image_addr.0, image.image_size))
             }
             _ => None,
         })
-        .expect("sentry-debug-images reported no image for the executable");
-
-    let image_end = image.image_addr.0 + image.image_size;
-    println!("image_addr: {:#x}", image.image_addr.0);
-    println!("image_size: {:#x}", image.image_size);
-    println!("image end:  {image_end:#x}");
-    println!("code end:   {code_end:#x}");
-
-    if image_end < code_end {
-        println!(
-            "BUG: the last {} bytes of the executable's code are outside the reported image",
-            code_end - image_end
-        );
-        return ExitCode::FAILURE;
-    }
-    println!("OK: the reported image covers all of the executable's code");
-    ExitCode::SUCCESS
+        .expect("no debug image contains main")
 }

@@ -4,38 +4,38 @@
 
 ## Description
 
-On Windows, `sentry-debug-images` reports each module's debug image with `image_addr` set to the module base, but `image_size` set to the length of the code sections measured from the first code section. The reported image ends before the module's code does, so frames near the end of the code fall outside every image and are not symbolicated.
+On Windows, `sentry-debug-images` reports each module's image as ending before the module's code does. Frames in the last part of the code are outside every image, so Sentry cannot symbolicate them.
 
-The program finds its own executable with `findshlibs` (the library `sentry-debug-images` uses), computes where the executable's code ends, and compares that with the end of the image `sentry_debug_images::debug_images()` reports for it. It sends nothing to Sentry.
+The program puts one function at the end of the executable's code (in the `.text$zzz` section, which the MSVC linker places last), panics from it, and sends the panic to Sentry with the SDK's default integrations.
 
 ## Steps to Reproduce
 
 On Windows (x64 or ARM64), with the MSVC Rust toolchain:
 
-```bash
-cargo run
-```
-
-The program exits with 1 when the bug reproduces. On Linux it exits with 0.
+1. Build:
+   ```bash
+   cargo build
+   ```
+2. Upload `target/debug/sentry_1455_repro.pdb` and `target/debug/sentry-1455-repro.exe` to the Sentry project of the DSN in `src/main.rs`:
+   ```bash
+   sentry-cli debug-files upload --org <org> --project <project> target/debug
+   ```
+3. Move `target/debug/sentry_1455_repro.pdb` out of `target/debug`, so the SDK cannot resolve function names on the device and Sentry has to symbolicate the event.
+4. Run:
+   ```bash
+   target/debug/sentry-1455-repro.exe
+   ```
+   The program prints the event ID and exits with 1 when the panicking function is outside the image the SDK reports for the executable.
 
 ## Expected Behavior
 
-The reported image covers all of the executable's code:
-
-```
-OK: the reported image covers all of the executable's code
-```
+In Sentry, the `function_at_end_of_code` frame of the event is symbolicated like the other frames of the executable.
 
 ## Actual Behavior
 
-The reported image ends before the executable's code does:
-
-```
-BUG: the last <n> bytes of the executable's code are outside the reported image
-```
+The `function_at_end_of_code` frame is not symbolicated, because its address is not inside any image in the event's debug meta. The other frames of the executable are symbolicated.
 
 ## Environment
 
-- `sentry-debug-images` 0.49.6, `sentry-core` 0.49.6
-- `findshlibs` 0.10.2
+- `sentry` 0.49.6
 - OS: Windows

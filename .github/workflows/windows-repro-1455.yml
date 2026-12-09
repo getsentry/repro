@@ -48,4 +48,4 @@ jobs:
       # Without the PDB, the SDK cannot resolve function names on the runner, so
       # Sentry has to symbolicate the event.
       - run: Remove-Item sentry-rust/1455/target/debug/sentry_1455_repro.pdb
-      - run: sentry-rust/1455/target/debug/sentry-1455-repro.exe
+      - run: ./sentry-rust/1455/target/debug/sentry-1455-repro.exe

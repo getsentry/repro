@@ -19,3 +19,41 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo run --manifest-path sentry-rust/1455/Cargo.toml
+
+  # Runs the sentry-debug-images tests at the test-only commit (expected to fail)
+  # and at the fix commit (expected to pass).
+  sdk-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+        sdk-ref:
+          - 73e0a5268d658e2c0047bffab790009d0099cdbb
+          - f1b911144c5f3987ab199771d980c2e5eec7d559
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: getsentry/sentry-rust
+          ref: ${{ matrix.sdk-ref }}
+          persist-credentials: false
+      - run: cargo test -p sentry-debug-images
+
+  # Runs the reproduction against the SDK at the fix commit (expected to pass).
+  repro-with-fix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: getsentry/sentry-rust
+          ref: f1b911144c5f3987ab199771d980c2e5eec7d559
+          path: sentry-rust-sdk
+          persist-credentials: false
+      - run: cargo run --manifest-path sentry-rust/1455/Cargo.toml --config "patch.crates-io.sentry-core.path='sentry-rust-sdk/sentry-core'" --config "patch.crates-io.sentry-debug-images.path='sentry-rust-sdk/sentry-debug-images'"

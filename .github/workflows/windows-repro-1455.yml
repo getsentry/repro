@@ -1,4 +1,5 @@
-# Runs the sentry-rust#1455 reproduction on Windows runners. Do not merge.
+# Runs the sentry-rust#1455 reproduction on Windows runners and sends its panic
+# to Sentry. Do not merge.
 name: Windows repro sentry-rust#1455
 
 on:
@@ -13,47 +14,38 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025, windows-11-arm]
+        sdk: [release, fix]
     runs-on: ${{ matrix.os }}
+    env:
+      REPRO_VARIANT: ${{ matrix.os }}-${{ matrix.sdk }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo run --manifest-path sentry-rust/1455/Cargo.toml
 
-  # Runs the sentry-debug-images tests at the test-only commit (expected to fail)
-  # and at the fix commit (expected to pass).
-  sdk-test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, windows-11-arm]
-        sdk-ref:
-          - 73e0a5268d658e2c0047bffab790009d0099cdbb
-          - f1b911144c5f3987ab199771d980c2e5eec7d559
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # `release` builds against sentry 0.49.6 from crates.io, `fix` against the
+      # fix branch (getsentry/sentry-rust#1456).
+      - if: matrix.sdk == 'release'
+        run: cargo build --manifest-path sentry-rust/1455/Cargo.toml
+      - if: matrix.sdk == 'fix'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: getsentry/sentry-rust
-          ref: ${{ matrix.sdk-ref }}
-          persist-credentials: false
-      - run: cargo test -p sentry-debug-images
-
-  # Runs the reproduction against the SDK at the fix commit (expected to pass).
-  repro-with-fix:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: getsentry/sentry-rust
-          ref: f1b911144c5f3987ab199771d980c2e5eec7d559
+          ref: fix/1455-windows-image-size
           path: sentry-rust-sdk
           persist-credentials: false
-      - run: cargo run --manifest-path sentry-rust/1455/Cargo.toml --config "patch.crates-io.sentry-core.path='sentry-rust-sdk/sentry-core'" --config "patch.crates-io.sentry-debug-images.path='sentry-rust-sdk/sentry-debug-images'"
+      - if: matrix.sdk == 'fix'
+        run: cargo build --manifest-path sentry-rust/1455/Cargo.toml --config ci/sentry-rust-1455-fix.toml
+
+      # The executable and its PDB, for uploading to Sentry.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-files-${{ matrix.os }}-${{ matrix.sdk }}
+          path: |
+            sentry-rust/1455/target/debug/sentry-1455-repro.exe
+            sentry-rust/1455/target/debug/sentry_1455_repro.pdb
+
+      # Without the PDB, the SDK cannot resolve function names on the runner, so
+      # Sentry has to symbolicate the event.
+      - run: Remove-Item sentry-rust/1455/target/debug/sentry_1455_repro.pdb
+      - run: sentry-rust/1455/target/debug/sentry-1455-repro.exe

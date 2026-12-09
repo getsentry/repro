@@ -49,3 +49,22 @@ jobs:
       # Sentry has to symbolicate the event.
       - run: Remove-Item sentry-rust/1455/target/debug/sentry_1455_repro.pdb
       - run: ./sentry-rust/1455/target/debug/sentry-1455-repro.exe
+
+  # Runs the sentry-debug-images tests at the test-only commit (expected to fail)
+  # and at the fix commit (expected to pass).
+  sdk-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+        sdk-ref:
+          - 6d8239980ebb2ac9702017dc5f803a5f9f395b40
+          - a47f788df42c10f9c86d2ab38c1065f05638290d
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: getsentry/sentry-rust
+          ref: ${{ matrix.sdk-ref }}
+          persist-credentials: false
+      - run: cargo test -p sentry-debug-images

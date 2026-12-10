@@ -1,0 +1,27 @@
+<h1>RubyLLM support chat</h1>
+
+<% if @chat %>
+  <p class="chat-id">Rails chat ID: <%= @chat.id %></p>
+
+  <section class="messages" aria-label="Conversation">
+    <% @messages.each do |message| %>
+      <article class="message message-<%= message.role %>">
+        <div class="message-role"><%= message.role %></div>
+        <p class="message-content"><%= message.content.presence || "(tool call)" %></p>
+      </article>
+    <% end %>
+  </section>
+<% else %>
+  <p>Ask a question to start a persisted multi-turn chat.</p>
+<% end %>
+
+<%= form_with url: chat_path, method: :post, local: true do %>
+  <%= hidden_field_tag :chat_id, @chat&.id %>
+  <%= text_area_tag :prompt, nil, rows: 3, required: true, autofocus: true, placeholder: "Ask something..." %>
+  <div class="actions">
+    <button type="submit">Send</button>
+    <% if @chat %>
+      <%= link_to "New chat", root_path, class: "new-chat" %>
+    <% end %>
+  </div>
+<% end %>

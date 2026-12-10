@@ -1,8 +1,20 @@
 class ChatController < ApplicationController
   def show
-    Sentry.set_conversation_id(params[:conversation_id]) if params[:conversation_id].present?
+    @chat = SupportAgent.find(params[:chat_id]) if params[:chat_id].present?
+    @messages = @chat ? @chat.messages.where.not(role: "system") : []
+  end
 
-    prompt = params.fetch(:prompt, "Say hello in one short sentence.")
-    render plain: SupportAgent.new.ask(prompt).content
+  def create
+    prompt = params.require(:prompt).strip
+    return redirect_to root_path(chat_id: params[:chat_id]) if prompt.empty?
+
+    @chat = if params[:chat_id].present?
+      SupportAgent.find(params[:chat_id])
+    else
+      SupportAgent.create!
+    end
+    @chat.ask(prompt)
+
+    redirect_to root_path(chat_id: @chat.id)
   end
 end

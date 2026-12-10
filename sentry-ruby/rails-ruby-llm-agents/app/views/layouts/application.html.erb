@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>RubyLLM support chat</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; background: Canvas; color: CanvasText; }
+      main { width: min(48rem, calc(100% - 2rem)); margin: 2rem auto; }
+      h1 { margin-bottom: 0.25rem; }
+      .chat-id { color: GrayText; margin-top: 0; }
+      .messages { display: grid; gap: 0.75rem; margin: 2rem 0; }
+      .message { padding: 0.75rem 1rem; border-radius: 0.75rem; white-space: pre-wrap; }
+      .message-user { background: Highlight; color: HighlightText; margin-left: 15%; }
+      .message-assistant { background: color-mix(in srgb, CanvasText 10%, Canvas); margin-right: 15%; }
+      .message-tool { background: color-mix(in srgb, CanvasText 6%, Canvas); font-family: monospace; }
+      .message-role { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; opacity: 0.7; }
+      .message-content { margin: 0.25rem 0 0; }
+      textarea { box-sizing: border-box; width: 100%; padding: 0.75rem; font: inherit; resize: vertical; }
+      .actions { display: flex; gap: 0.75rem; align-items: center; margin-top: 0.75rem; }
+      button, .new-chat { padding: 0.6rem 0.9rem; font: inherit; }
+      .new-chat { color: inherit; }
+    </style>
+  </head>
+  <body>
+    <main><%= yield %></main>
+  </body>
+</html>

@@ -1,27 +1,29 @@
-//! A `tracing::error!` captured by `ErrorLayer` with `attach_stacktrace(true)` and no
-//! `in_app_include`, set up like Symbolicator. The top in-app frame should be the
-//! call site in this crate (`repro_1458::leaf_report`). Since sentry 0.46.0 it is a
-//! `tracing_subscriber` frame.
+//! Sends a `tracing::error!` to Sentry through the sentry `tracing` integration,
+//! with `attach_stacktrace = true` and no `in_app_include`, set up like
+//! Symbolicator. In Sentry, the issue's culprit and top in-app frame should be the
+//! call site in this crate (`repro_1458::leaf_report`). Since sentry 0.46.0 they
+//! are a `tracing_subscriber` frame.
 
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
 
-use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
-use sentry::protocol::Event;
-use sentry::{ClientOptions, Envelope, Transport};
-use tracing_subscriber::filter::LevelFilter;
+#[cfg(feature = "sentry_0_45")]
+use sentry_0_45 as sentry;
+#[cfg(feature = "sentry_0_46")]
+use sentry_0_46 as sentry;
+#[cfg(feature = "sentry_0_49")]
+use sentry_0_49 as sentry;
+
+use sentry::ClientOptions;
 use tracing_subscriber::prelude::*;
 
-/// Keeps events in memory after all SDK integrations ran. Sends nothing.
-struct CaptureTransport(Mutex<Vec<Event<'static>>>);
-
-impl Transport for CaptureTransport {
-    fn send_envelope(&self, envelope: Envelope) {
-        if let Some(event) = envelope.event() {
-            self.0.lock().unwrap().push(event.clone());
-        }
-    }
-}
+/// The sentry version selected by the Cargo feature.
+const SENTRY_VERSION: &str = if cfg!(feature = "sentry_0_49") {
+    "0.49.6"
+} else if cfg!(feature = "sentry_0_46") {
+    "0.46.0"
+} else {
+    "0.45.0"
+};
 
 #[derive(Debug)]
 struct DownloadError;
@@ -49,84 +51,70 @@ fn compute_stage() {
     std::hint::black_box(());
 }
 
+/// Returns the ID of the event sent from this task.
 #[tracing::instrument]
-async fn process_job() {
+async fn process_job() -> Option<sentry::types::Uuid> {
     tokio::task::yield_now().await;
     compute_stage();
+    sentry::last_event_id()
 }
 
-/// Shortens generic-heavy function names for display.
-fn short(name: &str) -> String {
-    match name.char_indices().nth(120) {
-        Some((i, _)) => format!("{}…", &name[..i]),
-        None => name.to_owned(),
-    }
+/// Same layers as symbolicator-service/src/logging.rs.
+#[cfg(feature = "sentry_0_49")]
+fn sentry_layer<S>() -> impl tracing_subscriber::Layer<S>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
+    use tracing_subscriber::filter::LevelFilter;
+    use tracing_subscriber::Layer;
+    SpanLayer::new()
+        .with_filter(LevelFilter::INFO)
+        .and_then(ErrorLayer::new().with_filter(LevelFilter::ERROR))
+        .and_then(LogLayer::new().with_filter(LevelFilter::INFO))
+}
+
+/// `ErrorLayer`, `SpanLayer`, and `LogLayer` do not exist before 0.49.4.
+#[cfg(not(feature = "sentry_0_49"))]
+fn sentry_layer<S>() -> impl tracing_subscriber::Layer<S>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    sentry::integrations::tracing::layer()
 }
 
 fn main() -> ExitCode {
-    let transport = Arc::new(CaptureTransport(Mutex::new(Vec::new())));
-    let factory = transport.clone();
-    let mut options = ClientOptions::new().attach_stacktrace(true);
-    options.dsn = "https://public@example.com/1".parse().ok();
-    options.transport = Some(Arc::new(move |_: &ClientOptions| {
-        factory.clone() as Arc<dyn Transport>
-    }));
-    let _guard = sentry::init(options);
+    let dsn = match std::env::var("SENTRY_DSN") {
+        Ok(dsn) if !dsn.is_empty() => dsn,
+        _ => {
+            eprintln!("set SENTRY_DSN to the DSN of a Sentry project");
+            return ExitCode::FAILURE;
+        }
+    };
 
-    // Same layers as symbolicator-service/src/logging.rs.
-    tracing_subscriber::registry()
-        .with(
-            SpanLayer::new()
-                .with_filter(LevelFilter::INFO)
-                .and_then(ErrorLayer::new().with_filter(LevelFilter::ERROR))
-                .and_then(LogLayer::new().with_filter(LevelFilter::INFO)),
-        )
-        .init();
+    let mut options = ClientOptions::default();
+    options.dsn = Some(dsn.parse().expect("invalid SENTRY_DSN"));
+    options.release = Some(format!("repro-1458@sentry-{SENTRY_VERSION}").into());
+    options.attach_stacktrace = true;
+    let guard = sentry::init(options);
 
-    tokio::runtime::Builder::new_multi_thread()
+    tracing_subscriber::registry().with(sentry_layer()).init();
+
+    let event_id = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap()
         .block_on(async { tokio::spawn(process_job()).await.unwrap() });
 
-    sentry::Hub::current().client().unwrap().flush(None);
-    let events = transport.0.lock().unwrap();
-    let Some(stacktrace) = events
-        .first()
-        .and_then(|ev| ev.exception.iter().find_map(|exc| exc.stacktrace.as_ref()))
-    else {
-        println!("no event with an exception stacktrace was captured");
-        return ExitCode::from(2);
-    };
-
-    // Frames are oldest first; the top frame is the last one.
-    let in_app: Vec<_> = stacktrace
-        .frames
-        .iter()
-        .rev()
-        .filter(|f| f.in_app == Some(true))
-        .take(5)
-        .collect();
-    println!(
-        "newest in-app frames ({} frames total):",
-        stacktrace.frames.len()
-    );
-    for f in &in_app {
-        println!("  {}", short(f.function.as_deref().unwrap_or("<unknown>")));
+    match event_id {
+        Some(id) => println!("sentry {SENTRY_VERSION}: sent event {}", id.simple()),
+        None => {
+            eprintln!("sentry {SENTRY_VERSION}: no event was captured");
+            return ExitCode::FAILURE;
+        }
     }
 
-    let top = in_app
-        .first()
-        .and_then(|f| f.function.as_deref())
-        .unwrap_or("<none>");
-    if top.starts_with("repro_1458::") {
-        println!("OK: top in-app frame is the call site");
-        ExitCode::SUCCESS
-    } else {
-        println!(
-            "BUG: top in-app frame is `{}`, expected `repro_1458::leaf_report`",
-            short(top)
-        );
-        ExitCode::FAILURE
-    }
+    // Flushes the event to Sentry.
+    drop(guard);
+    ExitCode::SUCCESS
 }

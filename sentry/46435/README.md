@@ -29,6 +29,10 @@ The script runs `cargo build --release`, uploads the debug files in
 and then runs `cargo run --release`. The upload must finish before the event
 is sent, because Sentry symbolicates events on ingest.
 
+On macOS, the script runs `dsymutil` before the upload. Cargo leaves the DWARF
+debug info in the object files and creates no `.dSYM`, so the binary alone
+only has the symbol table, and Sentry would not expand inline frames.
+
 ## Expected Behavior
 
 The panic frame in Sentry shows the five functions once, in order:

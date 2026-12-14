@@ -1,0 +1,12 @@
+[package]
+name = "sentry-46435-repro"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sentry = "0.49.6"
+
+[profile.release]
+# Full DWARF, including inline info, so the SDK can resolve the inline chain
+# and the uploaded debug file has it too.
+debug = 2

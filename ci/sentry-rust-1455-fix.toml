@@ -1,0 +1,9 @@
+# Builds the reproduction against the sentry-rust checkout in `sentry-rust-sdk/`.
+[patch.crates-io]
+sentry = { path = "sentry-rust-sdk/sentry" }
+sentry-backtrace = { path = "sentry-rust-sdk/sentry-backtrace" }
+sentry-contexts = { path = "sentry-rust-sdk/sentry-contexts" }
+sentry-core = { path = "sentry-rust-sdk/sentry-core" }
+sentry-debug-images = { path = "sentry-rust-sdk/sentry-debug-images" }
+sentry-panic = { path = "sentry-rust-sdk/sentry-panic" }
+sentry-types = { path = "sentry-rust-sdk/sentry-types" }

@@ -29,10 +29,6 @@ The script runs `cargo build --release`, uploads the binary's debug file with
 `cargo run --release`. The upload must finish before the event is sent,
 because Sentry symbolicates events on ingest.
 
-Before sending, the binary prints the frames the SDK sends, grouped by
-instruction address, and the frame count expected after server-side
-expansion.
-
 ## Expected Behavior
 
 The panic frame in Sentry shows the five functions once, in order:
@@ -40,24 +36,11 @@ The panic frame in Sentry shows the five functions once, in order:
 
 ## Actual Behavior
 
-The SDK already sends five frames with the same address:
-
-```
-SDK sends 39 frames:
-  0x55aca14ac53f: 5 frames share this address:
-    sentry_46435_repro::entry
-    sentry_46435_repro::inline_a
-    sentry_46435_repro::inline_b
-    sentry_46435_repro::inline_c
-    sentry_46435_repro::inline_d
-  ...
-Expected frame count after server-side symbolication: 177 (N frames per address become N * N)
-```
-
-Per the issue, Sentry then expands each of the five frames into the five-function chain
-again: 25 frames for this address, with sequences such as `inline_d` followed
-by `entry`. The same happens to the std and sentry frames that share an
-address, so the event grows from 39 frames to about 177.
+The SDK sends five frames with the same `instruction_addr`, one per function
+in the chain. Per the issue, Sentry then expands each of the five frames into
+the five-function chain again: 25 frames for this address, with sequences such
+as `inline_d` followed by `entry`. Other frames that share an address (std and
+sentry internals) grow the same way.
 
 ## Environment
 

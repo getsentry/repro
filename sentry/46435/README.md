@@ -10,10 +10,10 @@ Symbolicator then symbolicates each of those N frames again and expands each
 into the full inline chain, so Sentry shows N * N frames. The extra frames
 also produce call relationships that do not exist in the code.
 
-`src/main.rs` has an inline chain: `entry` (not inlined) calls `inline_a` ->
-`inline_b` -> `inline_c` -> `inline_d`, all `#[inline(always)]`, and
-`inline_d` panics. In a release build with debug info, these five functions
-share one instruction address.
+`src/main.rs` has an inline chain: `main` calls `inline_a` -> `inline_b` ->
+`inline_c` -> `inline_d`, all `#[inline(always)]`, and `inline_d` panics. In a
+release build with debug info, these five functions share one instruction
+address.
 
 ## Steps to Reproduce
 
@@ -32,14 +32,14 @@ because Sentry symbolicates events on ingest.
 ## Expected Behavior
 
 The panic frame in Sentry shows the five functions once, in order:
-`entry` -> `inline_a` -> `inline_b` -> `inline_c` -> `inline_d`.
+`main` -> `inline_a` -> `inline_b` -> `inline_c` -> `inline_d`.
 
 ## Actual Behavior
 
 The SDK sends five frames with the same `instruction_addr`, one per function
 in the chain. Per the issue, Sentry then expands each of the five frames into
 the five-function chain again: 25 frames for this address, with sequences such
-as `inline_d` followed by `entry`. Other frames that share an address (std and
+as `inline_d` followed by `main`. Other frames that share an address (std and
 sentry internals) grow the same way.
 
 ## Environment

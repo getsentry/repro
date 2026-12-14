@@ -24,9 +24,11 @@ Requires the `sentry` CLI, logged in with access to the project of the DSN in
 ./run.sh
 ```
 
-The script runs `cargo build --release`, uploads the binary's debug file with
+The script runs `cargo build --release`, uploads the debug files with
 `sentry debug-files upload --include-sources --wait`, and then runs
-`cargo run --release`. The upload must finish before the event is sent,
+`cargo run --release`. On macOS it also uploads the `.dSYM` bundle: the
+binary there only has the symbol table, and without the DWARF inline info
+Sentry does not expand inline frames. The upload must finish before the event is sent,
 because Sentry symbolicates events on ingest.
 
 ## Expected Behavior
